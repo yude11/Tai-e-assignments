@@ -25,6 +25,11 @@ package pascal.taie.analysis.dataflow.solver;
 import pascal.taie.analysis.dataflow.analysis.DataflowAnalysis;
 import pascal.taie.analysis.dataflow.fact.DataflowResult;
 import pascal.taie.analysis.graph.cfg.CFG;
+import pascal.taie.analysis.graph.cfg.Edge;
+
+import java.util.ArrayDeque;
+import java.util.HashSet;
+import java.util.Set;
 
 class WorkListSolver<Node, Fact> extends Solver<Node, Fact> {
 
@@ -34,11 +39,65 @@ class WorkListSolver<Node, Fact> extends Solver<Node, Fact> {
 
     @Override
     protected void doSolveForward(CFG<Node> cfg, DataflowResult<Node, Fact> result) {
-        // TODO - finish me
+        ArrayDeque<Node> worklist = new ArrayDeque<>(cfg.getNodes());
+        Set<Node> queued = new HashSet<>(cfg.getNodes());
+        while (!worklist.isEmpty()) {
+            Node node = worklist.removeFirst();
+            queued.remove(node);
+
+            if (!cfg.isEntry(node)) {
+                Fact in = analysis.newInitialFact();
+                for (Edge<Node> edge : cfg.getInEdgesOf(node)) {
+                    Fact predOut = result.getOutFact(edge.getSource());
+                    Fact edgeFact = analysis.needTransferEdge(edge)
+                            ? analysis.transferEdge(edge, predOut)
+                            : predOut;
+                    analysis.meetInto(edgeFact, in);
+                }
+                result.setInFact(node, in);
+            }
+
+            if (analysis.transferNode(node, result.getInFact(node),
+                    result.getOutFact(node))) {
+                for (Edge<Node> edge : cfg.getOutEdgesOf(node)) {
+                    Node succ = edge.getTarget();
+                    if (queued.add(succ)) {
+                        worklist.addLast(succ);
+                    }
+                }
+            }
+        }
     }
 
     @Override
     protected void doSolveBackward(CFG<Node> cfg, DataflowResult<Node, Fact> result) {
-        // TODO - finish me
+        ArrayDeque<Node> worklist = new ArrayDeque<>(cfg.getNodes());
+        Set<Node> queued = new HashSet<>(cfg.getNodes());
+        while (!worklist.isEmpty()) {
+            Node node = worklist.removeFirst();
+            queued.remove(node);
+
+            if (!cfg.isExit(node)) {
+                Fact out = analysis.newInitialFact();
+                for (Edge<Node> edge : cfg.getOutEdgesOf(node)) {
+                    Fact succIn = result.getInFact(edge.getTarget());
+                    Fact edgeFact = analysis.needTransferEdge(edge)
+                            ? analysis.transferEdge(edge, succIn)
+                            : succIn;
+                    analysis.meetInto(edgeFact, out);
+                }
+                result.setOutFact(node, out);
+            }
+
+            if (analysis.transferNode(node, result.getOutFact(node),
+                    result.getInFact(node))) {
+                for (Edge<Node> edge : cfg.getInEdgesOf(node)) {
+                    Node pred = edge.getSource();
+                    if (queued.add(pred)) {
+                        worklist.addLast(pred);
+                    }
+                }
+            }
+        }
     }
 }

@@ -53,7 +53,7 @@ public final class Tests {
     private static final boolean DUMP_CFG = false;
 
     /**
-     * Starts an analysis for a specific test case.
+     * Starts an analysis for a specific Mytest.java case.
      *
      * @param main      the main class to be analyzed
      * @param classPath where the main class is located
@@ -111,7 +111,7 @@ public final class Tests {
             String id, String dir, String main, String... opts) {
         List<String> args = new ArrayList<>();
         args.add("-pp");
-        String classPath = "src/test/resources/pta/" + dir;
+        String classPath = "src/Mytest.java/resources/pta/" + dir;
         Collections.addAll(args, "-cp", classPath);
         Collections.addAll(args, "-m", main);
         List<String> ptaArgs = new ArrayList<>();
@@ -136,10 +136,10 @@ public final class Tests {
     }
 
     /**
-     * @param dir  the directory containing the test case
-     * @param main main class of the test case
+     * @param dir  the directory containing the Mytest.java case
+     * @param main main class of the Mytest.java case
      * @param id   analysis ID
-     * @return the expected file for given test case and analysis.
+     * @return the expected file for given Mytest.java case and analysis.
      */
     private static String getExpectedFile(String dir, String main, String id) {
         String fileName = String.format("%s-%s-expected.txt", main, id);

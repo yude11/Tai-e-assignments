@@ -77,11 +77,23 @@ public abstract class Solver<Node, Fact> {
     }
 
     protected void initializeForward(CFG<Node> cfg, DataflowResult<Node, Fact> result) {
-        // TODO - finish me
+        for (Node node : cfg) {
+            Fact in = cfg.isEntry(node)
+                    ? analysis.newBoundaryFact(cfg)
+                    : analysis.newInitialFact();
+            result.setInFact(node, in);
+            result.setOutFact(node, analysis.newInitialFact());
+        }
     }
 
     protected void initializeBackward(CFG<Node> cfg, DataflowResult<Node, Fact> result) {
-        // TODO - finish me
+        for (Node node : cfg) {
+            Fact out = cfg.isExit(node)
+                    ? analysis.newBoundaryFact(cfg)
+                    : analysis.newInitialFact();
+            result.setOutFact(node, out);
+            result.setInFact(node, analysis.newInitialFact());
+        }
     }
 
     /**

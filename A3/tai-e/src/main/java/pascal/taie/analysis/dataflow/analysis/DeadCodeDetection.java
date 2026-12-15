@@ -33,21 +33,13 @@ import pascal.taie.analysis.graph.cfg.CFGBuilder;
 import pascal.taie.analysis.graph.cfg.Edge;
 import pascal.taie.config.AnalysisConfig;
 import pascal.taie.ir.IR;
-import pascal.taie.ir.exp.ArithmeticExp;
-import pascal.taie.ir.exp.ArrayAccess;
-import pascal.taie.ir.exp.CastExp;
-import pascal.taie.ir.exp.FieldAccess;
-import pascal.taie.ir.exp.NewExp;
-import pascal.taie.ir.exp.RValue;
-import pascal.taie.ir.exp.Var;
+import pascal.taie.ir.exp.*;
 import pascal.taie.ir.stmt.AssignStmt;
 import pascal.taie.ir.stmt.If;
 import pascal.taie.ir.stmt.Stmt;
 import pascal.taie.ir.stmt.SwitchStmt;
 
-import java.util.Comparator;
-import java.util.Set;
-import java.util.TreeSet;
+import java.util.*;
 
 public class DeadCodeDetection extends MethodAnalysis {
 
@@ -69,8 +61,82 @@ public class DeadCodeDetection extends MethodAnalysis {
                 ir.getResult(LiveVariableAnalysis.ID);
         // keep statements (dead code) sorted in the resulting set
         Set<Stmt> deadCode = new TreeSet<>(Comparator.comparing(Stmt::getIndex));
-        // TODO - finish me
-        // Your task is to recognize dead code in ir and add it to deadCode
+        Set<Stmt> deadAssignments = new HashSet<>();
+        // 1 detect unreachable code
+        // 1.1 detect control-flow unreachable code
+        // 1.2 detect unreachable branch
+        ArrayDeque<Stmt> queue = new ArrayDeque<>();
+        Set<Stmt> visited = new HashSet<>();
+        queue.add(cfg.getEntry());
+        while (!queue.isEmpty()) {
+            Stmt s = queue.removeFirst();
+            if (visited.contains(s)) {
+                continue;
+            }
+            visited.add(s);
+            if (s instanceof AssignStmt assign) {
+                SetFact<Var> liveOut = liveVars.getOutFact(assign);
+                assign.getDef().ifPresent(def -> {
+                    if (def instanceof Var lhs
+                            && !liveOut.contains(lhs)
+                            && hasNoSideEffect(assign.getRValue())) {
+                        deadAssignments.add(assign);
+                    }
+                });
+            }
+            if (s instanceof If i) {
+                Value v = ConstantPropagation.evaluate
+                        (i.getCondition(), constants.getInFact(s));
+                if (v.isConstant()) {
+                    Edge.Kind Kind = v.getConstant() == 1
+                            ? Edge.Kind.IF_TRUE
+                            : Edge.Kind.IF_FALSE;
+                    for (Edge<Stmt> edge : cfg.getOutEdgesOf(i)) {
+                        if (edge.getKind() == Kind) {
+                            Stmt target = edge.getTarget();
+                            if (!visited.contains(target)) {
+                                queue.addLast(target);
+                            }
+                        }
+                    }
+                    continue;
+                }
+            } else if (s instanceof SwitchStmt c) {
+                Value value = ConstantPropagation.evaluate(c.getVar(), constants.getInFact(c));
+                if (value.isConstant()) {
+                    int v =  value.getConstant();
+                    Edge<Stmt> defaultEdge = null;
+                    Edge<Stmt> selectedEdge = null;
+                    for (Edge<Stmt> edge : cfg.getOutEdgesOf(c)) {
+                        if (edge.isSwitchCase() && edge.getCaseValue() == v) {
+                            selectedEdge = edge;
+                            break;
+                        } else if (edge.getKind() == Edge.Kind.SWITCH_DEFAULT) {
+                            defaultEdge = edge;
+                        }
+                    }
+                    if (selectedEdge == null) {
+                        selectedEdge = defaultEdge;
+                    }
+                    if (selectedEdge != null && !visited.contains(selectedEdge.getTarget())) {
+                        queue.addLast(selectedEdge.getTarget());
+                    }
+                    continue;
+                }
+            }
+            for (Stmt stmt : cfg.getSuccsOf(s)) {
+                if (!visited.contains(stmt)) {
+                    queue.addLast(stmt);
+                }
+            }
+
+        }
+        for (Stmt s : ir.getStmts()) {
+            if (!visited.contains(s) || deadAssignments.contains(s)) {
+                deadCode.add(s);
+            }
+        }
+        // 2 detect dead assignment
         return deadCode;
     }
 
