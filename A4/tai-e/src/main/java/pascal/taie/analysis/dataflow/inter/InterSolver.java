@@ -22,8 +22,11 @@
 
 package pascal.taie.analysis.dataflow.inter;
 
+import pascal.taie.analysis.dataflow.analysis.constprop.CPFact;
 import pascal.taie.analysis.dataflow.fact.DataflowResult;
 import pascal.taie.analysis.graph.icfg.ICFG;
+import pascal.taie.analysis.graph.icfg.ICFGEdge;
+import pascal.taie.analysis.graph.icfg.NormalEdge;
 import pascal.taie.util.collection.SetQueue;
 
 import java.util.Queue;
@@ -59,10 +62,33 @@ class InterSolver<Method, Node, Fact> {
     }
 
     private void initialize() {
-        // TODO - finish me
+        workList = new SetQueue<>();
+        for (Node node : icfg.getNodes()) {
+            result.setInFact(node, analysis.newInitialFact());
+            result.setOutFact(node, analysis.newInitialFact());
+            workList.add(node);
+        }
+        icfg.entryMethods().forEach(method -> {
+            Node entry = icfg.getEntryOf(method);
+            result.setInFact(entry, analysis.newBoundaryFact(entry));
+            result.setOutFact(entry, analysis.newBoundaryFact(entry));
+        });
     }
 
     private void doSolve() {
-        // TODO - finish me
+        while (!workList.isEmpty()) {
+            Node node = workList.poll();
+            if (analysis.transferNode(node,
+                    result.getInFact(node), result.getOutFact(node))) {
+                for (ICFGEdge<Node> edge : icfg.getOutEdgesOf(node)) {
+                    Fact edgeFact = analysis.transferEdge(edge, result.getOutFact(node));
+                    if (edgeFact != null) {
+                        Node target = edge.getTarget();
+                        analysis.meetInto(edgeFact, result.getInFact(target));
+                        workList.add(target);
+                    }
+                }
+            }
+        }
     }
 }

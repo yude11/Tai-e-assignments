@@ -24,6 +24,7 @@ package pascal.taie.analysis.dataflow.inter;
 
 import pascal.taie.analysis.dataflow.analysis.constprop.CPFact;
 import pascal.taie.analysis.dataflow.analysis.constprop.ConstantPropagation;
+import pascal.taie.analysis.dataflow.analysis.constprop.Value;
 import pascal.taie.analysis.graph.cfg.CFG;
 import pascal.taie.analysis.graph.cfg.CFGBuilder;
 import pascal.taie.analysis.graph.icfg.CallEdge;
@@ -32,11 +33,16 @@ import pascal.taie.analysis.graph.icfg.NormalEdge;
 import pascal.taie.analysis.graph.icfg.ReturnEdge;
 import pascal.taie.config.AnalysisConfig;
 import pascal.taie.ir.IR;
+import pascal.taie.ir.exp.IntLiteral;
 import pascal.taie.ir.exp.InvokeExp;
+import pascal.taie.ir.exp.LValue;
+import pascal.taie.ir.exp.Literal;
 import pascal.taie.ir.exp.Var;
 import pascal.taie.ir.stmt.Invoke;
 import pascal.taie.ir.stmt.Stmt;
 import pascal.taie.language.classes.JMethod;
+
+import java.util.List;
 
 /**
  * Implementation of interprocedural constant propagation for int values.
@@ -76,37 +82,65 @@ public class InterConstantPropagation extends
 
     @Override
     protected boolean transferCallNode(Stmt stmt, CPFact in, CPFact out) {
-        // TODO - finish me
-        return false;
+        CPFact before = out.copy();
+        out.clear();
+        out.copyFrom(in);
+        return !before.equals(out);
     }
 
     @Override
     protected boolean transferNonCallNode(Stmt stmt, CPFact in, CPFact out) {
-        // TODO - finish me
-        return false;
+        return cp.transferNode(stmt, in, out);
     }
 
     @Override
     protected CPFact transferNormalEdge(NormalEdge<Stmt> edge, CPFact out) {
-        // TODO - finish me
-        return null;
+        return out;
     }
 
     @Override
     protected CPFact transferCallToReturnEdge(CallToReturnEdge<Stmt> edge, CPFact out) {
-        // TODO - finish me
-        return null;
+        CPFact copy = out.copy();
+        Stmt source = edge.getSource();
+        LValue def = source.getDef().orElse(null);
+        if (def instanceof Var var) {
+            copy.remove(var);
+        }
+        return copy;
     }
 
     @Override
     protected CPFact transferCallEdge(CallEdge<Stmt> edge, CPFact callSiteOut) {
-        // TODO - finish me
-        return null;
+        CPFact calleeIn = new CPFact();
+        Stmt source = edge.getSource();
+        if (source instanceof Invoke invoke) {
+            JMethod callee = edge.getCallee();
+            List<Var> params = callee.getIR().getParams();
+            List<Var> args = invoke.getInvokeExp().getArgs();
+            for (int i = 0; i < params.size(); i++) {
+                Var param = params.get(i);
+                Var arg = args.get(i);
+                if (ConstantPropagation.canHoldInt(param)) {
+                    calleeIn.update(param, callSiteOut.get(arg));
+                }
+            }
+        }
+        return calleeIn;
     }
 
     @Override
     protected CPFact transferReturnEdge(ReturnEdge<Stmt> edge, CPFact returnOut) {
-        // TODO - finish me
-        return null;
+        CPFact retFact = new CPFact();
+        Stmt callSite = edge.getCallSite();
+        LValue def = callSite.getDef().orElse(null);
+        if (def instanceof Var lhs && ConstantPropagation.canHoldInt(lhs)) {
+            // 多个 return 语句的返回值取 meet：一致则保留常量，否则 NAC
+            Value value = Value.getUndef();
+            for (Var retVar : edge.getReturnVars()) {
+                value = cp.meetValue(value, returnOut.get(retVar));
+            }
+            retFact.update(lhs, value);
+        }
+        return retFact;
     }
 }

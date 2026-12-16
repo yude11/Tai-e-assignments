@@ -33,6 +33,7 @@ import pascal.taie.language.classes.Subsignature;
 import java.util.ArrayDeque;
 import java.util.Queue;
 import java.util.Set;
+import java.util.HashSet;
 
 /**
  * Implementation of the CHA algorithm.
@@ -50,7 +51,21 @@ class CHABuilder implements CGBuilder<Invoke, JMethod> {
     private CallGraph<Invoke, JMethod> buildCallGraph(JMethod entry) {
         DefaultCallGraph callGraph = new DefaultCallGraph();
         callGraph.addEntryMethod(entry);
-        // TODO - finish me
+        callGraph.addReachableMethod(entry);
+        ArrayDeque<JMethod> worklist = new ArrayDeque<>();
+        worklist.add(entry);
+        while (!worklist.isEmpty()) {
+            JMethod caller = worklist.poll();
+            for (Invoke invoke : callGraph.getCallSitesIn(caller)) {
+                for (JMethod callee : resolve(invoke)) {
+                    callGraph.addEdge(new Edge<>(
+                            CallGraphs.getCallKind(invoke), invoke, callee));
+                    if (callGraph.addReachableMethod(callee)) {
+                        worklist.add(callee);
+                    }
+                }
+            }
+        }
         return callGraph;
     }
 
@@ -58,8 +73,42 @@ class CHABuilder implements CGBuilder<Invoke, JMethod> {
      * Resolves call targets (callees) of a call site via CHA.
      */
     private Set<JMethod> resolve(Invoke callSite) {
-        // TODO - finish me
-        return null;
+        Set<JMethod> T = new HashSet<>();
+        Subsignature subsig = callSite.getMethodRef().getSubsignature();
+        JClass declaringClass = callSite.getMethodRef().getDeclaringClass();
+        if (callSite.isStatic()) {
+            JMethod m = declaringClass.getDeclaredMethod(subsig);
+            if (m != null) {
+                T.add(m);
+            }
+        } else if (callSite.isSpecial()) {
+            JMethod m = dispatch(declaringClass, subsig);
+            if (m != null) {
+                T.add(m);
+            }
+        } else if (callSite.isVirtual() || callSite.isInterface()) {
+            Set<JClass> subclasses = new HashSet<>();
+            ArrayDeque<JClass> worklist = new ArrayDeque<>();
+            worklist.add(declaringClass);
+            while (!worklist.isEmpty()) {
+                JClass c = worklist.poll();
+                if (subclasses.add(c)) {
+                    if (c.isInterface()) {
+                        worklist.addAll(hierarchy.getDirectSubinterfacesOf(c));
+                        worklist.addAll(hierarchy.getDirectImplementorsOf(c));
+                    } else {
+                        worklist.addAll(hierarchy.getDirectSubclassesOf(c));
+                    }
+                }
+            }
+            for (JClass c : subclasses) {
+                JMethod m = dispatch(c, subsig);
+                if (m != null) {
+                    T.add(m);
+                }
+            }
+        }
+        return T;
     }
 
     /**
@@ -69,7 +118,13 @@ class CHABuilder implements CGBuilder<Invoke, JMethod> {
      * can be found.
      */
     private JMethod dispatch(JClass jclass, Subsignature subsignature) {
-        // TODO - finish me
-        return null;
+        if (jclass == null) {
+            return null;
+        }
+        JMethod method = jclass.getDeclaredMethod(subsignature);
+        if (method != null && !method.isAbstract()) {
+            return method;
+        }
+        return dispatch(jclass.getSuperClass(), subsignature);
     }
 }

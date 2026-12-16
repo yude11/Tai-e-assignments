@@ -56,33 +56,51 @@ public class ConstantPropagation extends
 
     @Override
     public CPFact newBoundaryFact(CFG<Stmt> cfg) {
-        // TODO - finish me
-        return null;
+        return new CPFact();
     }
 
     @Override
     public CPFact newInitialFact() {
-        // TODO - finish me
-        return null;
+        return new CPFact();
     }
 
     @Override
     public void meetInto(CPFact fact, CPFact target) {
-        // TODO - finish me
+        fact.entries().forEach(entry -> {
+            Var var = entry.getKey();
+            target.update(var, meetValue(entry.getValue(), target.get(var)));
+        });
+        target.entries().toList().forEach(entry -> {
+            if (!fact.keySet().contains(entry.getKey())) {
+                target.update(entry.getKey(), meetValue(Value.getUndef(), entry.getValue()));
+            }
+        });
     }
 
     /**
      * Meets two Values.
      */
     public Value meetValue(Value v1, Value v2) {
-        // TODO - finish me
-        return null;
+        if (v1.isUndef()) return v2;
+        if (v2.isUndef()) return v1;
+        if (v1.isNAC() || v2.isNAC()) return Value.getNAC();
+        return v1.equals(v2) ? v1 : Value.getNAC();
     }
 
     @Override
     public boolean transferNode(Stmt stmt, CPFact in, CPFact out) {
-        // TODO - finish me
-        return false;
+        CPFact before = out.copy();
+        out.clear();
+        out.copyFrom(in);
+        if (stmt instanceof DefinitionStmt<?, ?> definition
+                && definition.getLValue() instanceof Var lhs) {
+            if (canHoldInt(lhs)) {
+                out.update(lhs, evaluate(definition.getRValue(), in));
+            } else {
+                out.remove(lhs);
+            }
+        }
+        return !before.equals(out);
     }
 
     /**
@@ -111,7 +129,68 @@ public class ConstantPropagation extends
      * @return the resulting {@link Value}
      */
     public static Value evaluate(Exp exp, CPFact in) {
-        // TODO - finish me
-        return null;
+        if (exp instanceof IntLiteral literal) {
+            return Value.makeConstant(literal.getValue());
+        }
+        if (exp instanceof Var var) {
+            if (var.isTempConst() && var.getTempConstValue() instanceof IntLiteral literal) {
+                return Value.makeConstant(literal.getValue());
+            }
+            return canHoldInt(var) ? in.get(var) : Value.getNAC();
+        }
+        if (!(exp instanceof BinaryExp binary)) {
+            return Value.getNAC();
+        }
+        Var op1 = binary.getOperand1();
+        Var op2 = binary.getOperand2();
+        Value v1 = evaluate(op1, in);
+        Value v2 = evaluate(op2, in);
+        if (v1.isUndef() || v2.isUndef()) {
+            return Value.getUndef();
+        }
+        if (v1.isNAC() || v2.isNAC()) {
+            return Value.getNAC();
+        }
+        int a = v1.getConstant();
+        int b = v2.getConstant();
+        try {
+            if (binary instanceof ArithmeticExp arithmetic) {
+                return Value.makeConstant(switch ((ArithmeticExp.Op) arithmetic.getOperator()) {
+                    case ADD -> a + b;
+                    case SUB -> a - b;
+                    case MUL -> a * b;
+                    case DIV -> a / b;
+                    case REM -> a % b;
+                });
+            }
+            if (binary instanceof BitwiseExp bitwise) {
+                return Value.makeConstant(switch ((BitwiseExp.Op) bitwise.getOperator()) {
+                    case OR -> a | b;
+                    case AND -> a & b;
+                    case XOR -> a ^ b;
+                });
+            }
+            if (binary instanceof ShiftExp shift) {
+                return Value.makeConstant(switch ((ShiftExp.Op) shift.getOperator()) {
+                    case SHL -> a << b;
+                    case SHR -> a >> b;
+                    case USHR -> a >>> b;
+                });
+            }
+            if (binary instanceof ConditionExp condition) {
+                boolean result = switch ((ConditionExp.Op) condition.getOperator()) {
+                    case EQ -> a == b;
+                    case NE -> a != b;
+                    case LT -> a < b;
+                    case GT -> a > b;
+                    case LE -> a <= b;
+                    case GE -> a >= b;
+                };
+                return Value.makeConstant(result ? 1 : 0);
+            }
+        } catch (ArithmeticException e) {
+            return Value.getNAC();
+        }
+        return Value.getNAC();
     }
 }
